@@ -111,6 +111,19 @@ private func write(_ text: String, to path: String, in folder: URL) throws {
     #expect(throws: DevError.self) { try Options(arguments: ["--site"], directory: folder) }
 }
 
+@Test func acceptsAnIPv4HostAndDefaultsToLoopback() throws {
+    let folder = try temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try write("", to: "Package.swift", in: folder)
+    #expect(try Options(arguments: [], directory: folder).host == "127.0.0.1")
+    #expect(try Options(arguments: ["--host", "0.0.0.0"], directory: folder).host == "0.0.0.0")
+    for invalid in ["localhost", "::1", "999.1.1.1", "192.168.1"] {
+        #expect(throws: DevError.self) {
+            try Options(arguments: ["--host", invalid], directory: folder)
+        }
+    }
+}
+
 @Test func runsChildrenWithLiteralArgumentsAndReportsFailure() async throws {
     let folder = try temporaryFolder()
     defer { try? FileManager.default.removeItem(at: folder) }
@@ -289,6 +302,26 @@ private func withPreviewServer(
             print("Preview server log:\n\(output)")
         }
         throw error
+    }
+}
+
+@Test(.timeLimit(.minutes(1)))
+func listensOnTheRequestedHost() async throws {
+    let (preview, folder, output) = try makePreview()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try write("<html><body>Hello</body></html>", to: "index.html", in: output)
+    try preview.publish(output: output)
+    let serveOnEveryInterface: @Sendable (URL, UInt16, URL) async throws -> Void = {
+        try await PreviewServer.run(directory: $0, port: $1, host: "0.0.0.0", log: $2)
+    }
+    try await withPreviewServer(preview, in: folder, runServer: serveOnEveryInterface) { port in
+        let url = try #require(URL(string: "http://127.0.0.1:\(port)/"))
+        let (data, _) = try await URLSession.shared.data(from: url)
+        #expect(String(decoding: data, as: UTF8.self).contains("Hello"))
+        #expect(throws: DevError.self) { try PreviewServer.checkPort(port, host: "0.0.0.0") }
+        let log = try String(
+            contentsOf: folder.appendingPathComponent("server.log"), encoding: .utf8)
+        #expect(log.contains("on 0.0.0.0:"))
     }
 }
 

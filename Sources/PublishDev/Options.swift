@@ -16,18 +16,22 @@ struct Options: Sendable {
     var site: URL
     var product: String?
     var port: UInt16 = 8000
+    var host = "127.0.0.1"
     var noUpdateCheck = false
     var extraPaths: [URL] = []
 
     static let help = """
         publish dev — rebuild and preview a Publish website as you save.
 
-        Usage: publish dev [--site PATH] [--product NAME] [--port NUMBER] [--watch PATH ...]
+        Usage: publish dev [--site PATH] [--product NAME] [--port NUMBER] [--host ADDRESS]
+                           [--watch PATH ...]
                publish dev update [--check | --yes]
 
           --site PATH      Website package directory (default: current directory).
           --product NAME   Executable product (auto-detected if there is only one).
           --port NUMBER    Local HTTP port (default: 8000).
+          --host ADDRESS   IPv4 address to listen on (default: 127.0.0.1). Use 0.0.0.0 to let
+                           other devices on your network open the preview.
           --watch PATH     Additional input file or directory; repeat for more paths.
                            Relative paths are resolved against the website directory.
           --no-update-check  Skip the automatic GitHub release check.
@@ -51,7 +55,7 @@ struct Options: Sendable {
                 noUpdateCheck = true
                 continue
             }
-            guard ["--site", "--product", "--port", "--watch"].contains(flag) else {
+            guard ["--site", "--product", "--port", "--host", "--watch"].contains(flag) else {
                 throw DevError("Unknown option: \(flag). Use --help for usage.")
             }
             guard let value = iterator.next(), !value.isEmpty, !value.hasPrefix("--") else {
@@ -69,6 +73,13 @@ struct Options: Sendable {
                     throw DevError("Port must be a number between 1 and 65535.")
                 }
                 port = number
+            case "--host":
+                var address = in_addr()
+                guard inet_pton(AF_INET, value, &address) == 1 else {
+                    throw DevError(
+                        "Host must be an IPv4 address such as 127.0.0.1 or 0.0.0.0.")
+                }
+                host = value
             default: watchPaths.append(value)
             }
         }

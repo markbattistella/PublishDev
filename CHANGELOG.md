@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add `--host ADDRESS` to listen on an IPv4 address other than `127.0.0.1`, for example `0.0.0.0` to open the preview from another device. The default is unchanged, and a reminder is printed when the host is not loopback.
 - Start the loopback preview server without reverse DNS, report Python startup errors in failed tests, and let parallel server tests use OS-assigned ports.
 - Validate ordinary branch pushes and pull requests before creating release tags.
 - Prevent cached preview pages, assets, and reload revisions from surviving a rebuild.

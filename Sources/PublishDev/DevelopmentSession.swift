@@ -40,11 +40,16 @@ struct DevelopmentSession {
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask {
                 try await PreviewServer.run(
-                    directory: preview.live, port: port, log: serverLog)
+                    directory: preview.live, port: port, host: options.host, log: serverLog)
             }
             group.addTask {
                 try await PreviewServer.waitUntilListening(port: port, log: serverLog)
                 log("Preview: http://localhost:\(port)")
+                if options.host != "127.0.0.1" {
+                    log(
+                        "Listening on \(options.host):\(port). Anyone who can reach this Mac on that port can open the preview."
+                    )
+                }
                 log("Website: \(options.site.path)")
                 TerminalInput.showStopHint()
                 try await InputWatcher(paths: options.inputs).run(changes: continuation)
@@ -106,10 +111,11 @@ struct DevelopmentSession {
             let lock = try SessionLock(path: path)
             try await lock.acquire(for: .port(port))
             do {
-                try PreviewServer.checkPort(port)
+                try PreviewServer.checkPort(port, host: options.host)
             } catch let error as DevError {
                 guard TerminalInput.isInteractive,
-                    let alternative = try PreviewServer.availablePort(after: port)
+                    let alternative = try PreviewServer.availablePort(
+                        after: port, host: options.host)
                 else { throw error }
                 log(error.localizedDescription)
                 guard try await TerminalInput.confirm("Use port \(alternative) instead?") else {

@@ -13,13 +13,15 @@ enum PreviewServer {
     ///
     /// The server logs every request, and the reload client polls several times a second, so its
     /// output goes to `log` instead of the terminal. That log is only surfaced if Python stops.
-    static func run(directory: URL, port: UInt16, log: URL) async throws {
+    static func run(
+        directory: URL, port: UInt16, host: String = "127.0.0.1", log: URL
+    ) async throws {
         try? FileManager.default.removeItem(at: readyFile(for: log))
         defer { try? FileManager.default.removeItem(at: readyFile(for: log)) }
         let status = try await ChildProcess.run(
             [
                 "python3", "-u", "-c", serverScript, String(getpid()), String(port),
-                directory.path, readyFile(for: log).path,
+                directory.path, readyFile(for: log).path, host,
             ], in: directory, stdout: log, stderr: log)
         guard status != 127 else {
             throw DevError(
@@ -40,6 +42,7 @@ enum PreviewServer {
         import functools, http.server, os, pathlib, socketserver, sys, threading, time
 
         parent, port = int(sys.argv[1]), int(sys.argv[2])
+        host = sys.argv[5] if len(sys.argv) > 5 else "127.0.0.1"
 
         def watch_parent():
             while os.getppid() == parent:
@@ -53,7 +56,7 @@ enum PreviewServer {
         class PreviewHTTPServer(http.server.ThreadingHTTPServer):
             def server_bind(self):
                 # HTTPServer.server_bind performs reverse DNS even for 127.0.0.1.
-                # A loopback-only preview must start without waiting for a DNS resolver.
+                # A preview must start without waiting for a DNS resolver.
                 socketserver.TCPServer.server_bind(self)
                 self.server_name = "localhost"
                 self.server_port = self.server_address[1]
@@ -65,8 +68,8 @@ enum PreviewServer {
                 super().end_headers()
 
         handler = functools.partial(PreviewHandler, directory=sys.argv[3])
-        print("Starting preview with " + sys.executable + " on 127.0.0.1:" + str(port), flush=True)
-        with PreviewHTTPServer(("127.0.0.1", port), handler) as server:
+        print("Starting preview with " + sys.executable + " on " + host + ":" + str(port), flush=True)
+        with PreviewHTTPServer((host, port), handler) as server:
             ready = pathlib.Path(sys.argv[4])
             pending = ready.with_name(ready.name + ".tmp")
             pending.write_text(str(server.server_address[1]))
@@ -97,11 +100,11 @@ enum PreviewServer {
         )
     }
 
-    static func availablePort(after port: UInt16) throws -> UInt16? {
+    static func availablePort(after port: UInt16, host: String = "127.0.0.1") throws -> UInt16? {
         guard port < UInt16.max else { return nil }
         for candidate in (Int(port) + 1)...min(Int(port) + 100, Int(UInt16.max)) {
             do {
-                try checkPort(UInt16(candidate))
+                try checkPort(UInt16(candidate), host: host)
                 return UInt16(candidate)
             } catch is DevError {
                 continue
@@ -111,7 +114,7 @@ enum PreviewServer {
     }
 
     /// Reports an occupied port before Python prints a traceback about it.
-    static func checkPort(_ port: UInt16) throws {
+    static func checkPort(_ port: UInt16, host: String = "127.0.0.1") throws {
         let descriptor = socket(AF_INET, SOCK_STREAM, 0)
         guard descriptor >= 0 else {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
@@ -128,7 +131,9 @@ enum PreviewServer {
         address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         address.sin_family = sa_family_t(AF_INET)
         address.sin_port = port.bigEndian
-        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        guard inet_pton(AF_INET, host, &address.sin_addr) == 1 else {
+            throw DevError("Host must be an IPv4 address such as 127.0.0.1 or 0.0.0.0.")
+        }
         let bound = withUnsafePointer(to: &address) { pointer in
             pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
                 bind(descriptor, $0, socklen_t(MemoryLayout<sockaddr_in>.size))

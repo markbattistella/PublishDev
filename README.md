@@ -60,6 +60,18 @@ Open `http://localhost:8000` and keep the terminal running. Save an input to reb
 publish dev --port 8080 --product MyWebsite --site /path/to/website
 ```
 
+## Reaching the preview from another device
+
+By default the preview listens on `127.0.0.1`, so only this Mac can open it. To open it from a phone or another computer, pass `--host`:
+
+```sh
+publish dev --port 8080 --host 0.0.0.0
+```
+
+`0.0.0.0` listens on every network interface, so anyone who can reach this Mac on that port can read the preview. PublishDev prints a reminder when the host is not `127.0.0.1`. Use it on a network you trust, or pass one interface's address instead. The host must be an IPv4 address.
+
+For Tailscale, keeping the default host and running `tailscale serve --bg --http=8081 http://127.0.0.1:8080` shares the preview with your tailnet only, without listening on the local network.
+
 `--site` defaults to the current directory. `--product` is required when the website declares more than one executable product. Use `publish dev --help` for all options.
 
 The tool uses the `swift` and `python3` commands on your PATH and inherits your environment, including `DEVELOPER_DIR`.
@@ -91,7 +103,7 @@ publish dev --site /path/to/otuli/website \
 
 ## How it works
 
-1. Start Python’s `http.server` module, bound to `127.0.0.1`, on a preview directory in your temporary folder. A small wrapper adds a parent watchdog and a readiness notification. It shows a waiting page until the first successful build.
+1. Start Python’s `http.server` module, bound to `127.0.0.1` (or the `--host` address), on a preview directory in your temporary folder. A small wrapper adds a parent watchdog and a readiness notification. It shows a waiting page until the first successful build.
 2. Poll input metadata every 250 ms. Combine bursts of changes after a short quiet period.
 3. Identify the website's executable, then run `swift run PRODUCT` in its package directory. Builds run serially; a save during a build queues another build.
 4. Copy `Output` into a staging directory beside the served one, inject the reload script into every page, write the new revision, then exchange the two directories in a single step. The preview only ever changes once a build has been staged completely.
@@ -113,7 +125,7 @@ Two PublishDev sessions cannot generate the same website at the same time. This 
 - Output symlinks are rejected. Copy those resources into the output instead.
 - Python's server sends no cache-control headers and answers `If-Modified-Since` at whole-second resolution, so staged files are dated ahead of the build they replace to keep revalidation honest.
 - `__publish_dev` is reserved for development endpoints. A site's Content Security Policy or service worker can interfere with script loading/polling; those setups have not been integrated.
-- The server binds `127.0.0.1` only. HTTPS, LAN access, and production hosting are outside this version's scope.
+- The server binds `127.0.0.1` unless you pass `--host`, and only IPv4 addresses are accepted. HTTPS and production hosting are outside this version's scope.
 - There is no SwiftPM command plugin. The shim proves the workflow before adding plugin sandbox and build coordination requirements.
 
 ## Verification
